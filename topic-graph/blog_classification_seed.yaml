@@ -1,0 +1,304 @@
+# Rob's Miscellaneous Blog — classification seed
+#
+# This is a working draft, not a final catalog.
+# Each topic keeps its broad Library of Congress Classification (LCC) class
+# in `lcc`, and adds `lcc_node`: the narrowest LCC number or range that fits
+# the article. These nodes were assigned in v0.2 after re-reading each
+# published article. Ranges come from the LCC outlines
+# (loc.gov/aba/cataloging/classification/lcco/); single numbers were checked
+# against LoC linked-data records or library catalog call numbers.
+# `lcc_note` records cases where LCC would likely use a different class than
+# `lcc`. Those moves are not applied yet.
+#
+# Weights are editorial estimates of each topic's share of the article's
+# intellectual content. They should sum to 1.0 within each section.
+#
+# Methods are local concept IDs intended to become a SKOS concept scheme.
+# SKOS supplies the vocabulary structure and relationships; it does not
+# prescribe a list of methods or a color system.
+
+schema_version: 0.2
+
+classification_sources:
+  topics:
+    name: Library of Congress Classification
+    url: https://www.loc.gov/aba/cataloging/classification/lcco/
+    granularity: class_plus_lcc_node
+  methods:
+    name: Local methods concept scheme using SKOS data model
+    skos_reference: https://www.w3.org/TR/skos-reference/
+    note: >
+      Method concepts and their definitions are locally curated. SKOS
+      broader/narrower/related relationships express their semantic structure.
+
+topic_classes:
+  - id: lcc.A
+    label: General works
+  - id: lcc.B
+    label: Philosophy, psychology, religion
+  - id: lcc.C
+    label: Auxiliary sciences of history
+  - id: lcc.D
+    label: World history and history of Europe, Asia, Africa, Australia, etc.
+  - id: lcc.E
+    label: History of the Americas (general)
+  - id: lcc.F
+    label: History of the Americas (local)
+  - id: lcc.G
+    label: Geography, anthropology, recreation
+  - id: lcc.H
+    label: Social sciences
+  - id: lcc.J
+    label: Political science
+  - id: lcc.K
+    label: Law
+  - id: lcc.L
+    label: Education
+  - id: lcc.M
+    label: Music
+  - id: lcc.N
+    label: Fine arts
+  - id: lcc.P
+    label: Language and literature
+  - id: lcc.Q
+    label: Science
+  - id: lcc.R
+    label: Medicine
+  - id: lcc.S
+    label: Agriculture
+  - id: lcc.T
+    label: Technology
+  - id: lcc.U
+    label: Military science
+  - id: lcc.V
+    label: Naval science
+  - id: lcc.Z
+    label: Bibliography, library science, information resources
+
+method_concepts:
+  - id: method.observation
+    label: Observation and measurement
+    definition: Systematic collection of observations or measurements.
+    broader: method.empirical_inquiry
+  - id: method.experiment
+    label: Experimentation
+    definition: Deliberate intervention or controlled testing to examine outcomes.
+    broader: method.empirical_inquiry
+  - id: method.empirical_inquiry
+    label: Empirical inquiry
+    definition: Investigation grounded in observed or measured evidence.
+  - id: method.statistics
+    label: Statistical analysis
+    definition: Use of statistical summaries or inference to analyze data.
+    broader: method.quantitative_analysis
+  - id: method.regression
+    label: Regression analysis
+    definition: Modeling relationships between an outcome and explanatory variables.
+    broader: method.statistics
+  - id: method.survival_analysis
+    label: Survival analysis
+    definition: Analysis of time-to-event outcomes, including censored observations.
+    broader: method.statistics
+  - id: method.bayesian_inference
+    label: Bayesian inference
+    definition: Updating probability distributions in light of evidence.
+    broader: method.statistics
+  - id: method.quantitative_analysis
+    label: Quantitative analysis
+    definition: Analysis using numerical data and mathematical techniques.
+  - id: method.data_engineering
+    label: Data engineering
+    definition: Collecting, transforming, integrating, and storing data for analysis.
+    broader: method.computational_methods
+  - id: method.computational_methods
+    label: Computational methods
+    definition: Methods that use computation to represent, transform, or analyze problems.
+  - id: method.software_prototyping
+    label: Software prototyping
+    definition: Building a working software artifact to explore or deliver an idea.
+    broader: method.design_and_construction
+  - id: method.design_and_construction
+    label: Design and construction
+    definition: Creating or assembling an artifact, system, or process.
+  - id: method.data_visualization
+    label: Data visualization
+    definition: Encoding data or analytical results in visual form.
+    broader: method.information_analysis
+  - id: method.information_analysis
+    label: Information analysis
+    definition: Organizing, interpreting, or communicating information.
+  - id: method.financial_modeling
+    label: Financial modeling
+    definition: Quantitative representation of financial flows, balances, or decisions.
+    broader: method.quantitative_analysis
+  - id: method.system_design
+    label: System design
+    definition: Designing the structure and behavior of a technical or organizational system.
+    broader: method.design_and_construction
+  - id: method.automation
+    label: Automation
+    definition: Using software or mechanisms to perform repeatable tasks.
+    broader: method.computational_methods
+
+posts:
+  - id: building-conversion-rate-model
+    title: Building a Conversion Rate Model
+    url: https://www.rpmaxwell.com/blog/2019/5/1/building-a-conversion-rate-model
+    status: published
+    topics:
+      - { concept: "Trial conversion and subscription behavior", lcc: lcc.H, lcc_node: "HF5415.32-5415.332", weight: 0.35 }
+      - { concept: "Business and product analytics", lcc: lcc.H, lcc_node: "HF5415.2", weight: 0.25 }
+      - { concept: "Probability and statistics", lcc: lcc.Q, lcc_node: "QA276", weight: 0.20 }
+      - { concept: "Computing and data analysis", lcc: lcc.T, lcc_node: "T57-57.97", weight: 0.20 }
+    methods:
+      - { concept: method.survival_analysis, weight: 0.35 }
+      - { concept: method.regression, weight: 0.25 }
+      - { concept: method.bayesian_inference, weight: 0.20 }
+      - { concept: method.data_visualization, weight: 0.10 }
+      - { concept: method.statistics, weight: 0.10 }
+    confidence: provisional
+
+  - id: data-driven-key-results-conversion-rate
+    title: "Data Driven Key Results: Conversion Rate"
+    url: https://www.rpmaxwell.com/blog/2019/5/5/data-driven-key-results-conversion-rate
+    status: published
+    topics:
+      - { concept: "Business management and decision-making", lcc: lcc.H, lcc_node: "HD30.65", weight: 0.55 }
+      - { concept: "Product analytics and measurement", lcc: lcc.H, lcc_node: "HF5415.2", weight: 0.30 }
+      - { concept: "Statistics and uncertainty", lcc: lcc.Q, lcc_node: "QA279.5", weight: 0.15 }
+    methods:
+      - { concept: method.statistics, weight: 0.30 }
+      - { concept: method.bayesian_inference, weight: 0.25 }
+      - { concept: method.regression, weight: 0.20 }
+      - { concept: method.data_visualization, weight: 0.15 }
+      - { concept: method.observation, weight: 0.10 }
+    confidence: provisional
+
+  - id: collecting-education-data
+    title: Collecting Education Data
+    url: https://www.rpmaxwell.com/blog/2019/3/25/collecting-education-data
+    status: published
+    topics:
+      - { concept: "Education systems and school data", lcc: lcc.L, lcc_node: "LB2846", weight: 0.50 }
+      - { concept: "Social science research and educational measurement", lcc: lcc.H, lcc_node: "HA29-32", weight: 0.25 }
+      - { concept: "Database and information systems", lcc: lcc.T, lcc_node: "T58.6-58.62", weight: 0.25 }
+    methods:
+      - { concept: method.data_engineering, weight: 0.45 }
+      - { concept: method.system_design, weight: 0.25 }
+      - { concept: method.observation, weight: 0.15 }
+      - { concept: method.statistics, weight: 0.15 }
+    confidence: provisional
+
+  - id: settleup
+    title: SettleUp
+    url: https://www.rpmaxwell.com/blog/2019/3/5/settleup
+    status: published
+    topics:
+      - { concept: "Household finance and expense sharing", lcc: lcc.H, lcc_node: "HG179", weight: 0.55 }
+      - { concept: "Software applications and information systems", lcc: lcc.T, lcc_node: "T58.5-58.64", weight: 0.30 }
+      - { concept: "Product design", lcc: lcc.T, lcc_node: "TS171-171.4", weight: 0.15,
+          lcc_note: "TS171 is design of manufactured products. The article's design discussion is about software and spreadsheet workflow, which LCC puts under QA76.9 (user interfaces) in class Q." }
+    methods:
+      - { concept: method.software_prototyping, weight: 0.35 }
+      - { concept: method.system_design, weight: 0.30 }
+      - { concept: method.automation, weight: 0.20 }
+      - { concept: method.financial_modeling, weight: 0.15 }
+    confidence: provisional
+
+  - id: german-verb-conjugator
+    title: German Verb Conjugator
+    status: needs_catalog_confirmation
+    topics:
+      - { concept: "German language and grammar", lcc: lcc.P, lcc_node: "PF3001-5999", weight: 0.65 }
+      - { concept: "Language learning and education", lcc: lcc.L, lcc_node: "LB1028.5", weight: 0.20 }
+      - { concept: "Software applications", lcc: lcc.T, lcc_node: "T58.5-58.64", weight: 0.15 }
+    methods:
+      - { concept: method.software_prototyping, weight: 0.45 }
+      - { concept: method.information_analysis, weight: 0.25 }
+      - { concept: method.automation, weight: 0.20 }
+      - { concept: method.data_engineering, weight: 0.10 }
+    confidence: provisional
+    notes: Not in the blog's post list as of 2026-12-23, so it has no permalink. Nodes were assigned from the concept labels only.
+
+  - id: personal-finance-with-data-science-part-1
+    title: "Personal Finance With Data Science: Part 1"
+    url: https://www.rpmaxwell.com/blog/2019/4/3/personal-finance-with-data-science-part-1
+    status: published
+    topics:
+      - { concept: "Personal finance", lcc: lcc.H, lcc_node: "HG179", weight: 0.55 }
+      - { concept: "Data science and computing", lcc: lcc.T, lcc_node: "T57-57.97", weight: 0.30 }
+      - { concept: "Statistics", lcc: lcc.Q, lcc_node: "QA273-274.9", weight: 0.15 }
+    methods:
+      - { concept: method.statistics, weight: 0.35 }
+      - { concept: method.financial_modeling, weight: 0.30 }
+      - { concept: method.data_visualization, weight: 0.20 }
+      - { concept: method.data_engineering, weight: 0.15 }
+    confidence: provisional
+
+  - id: gartenbox-iot-plant-monitoring
+    title: "GartenBox - IoT plant monitoring"
+    url: https://www.rpmaxwell.com/blog/2019/6/5/gartenbox-iot-plant-monitoring
+    status: published
+    topics:
+      - { concept: "Plant cultivation and horticulture", lcc: lcc.S, lcc_node: "SB419-419.3", weight: 0.35 }
+      - { concept: "Sensors and electronics", lcc: lcc.T, lcc_node: "TK7895.E42", weight: 0.40 }
+      - { concept: "Computing and networked devices", lcc: lcc.T, lcc_node: "TK5105.8857", weight: 0.25 }
+    methods:
+      - { concept: method.observation, weight: 0.25 }
+      - { concept: method.experiment, weight: 0.20 }
+      - { concept: method.system_design, weight: 0.30 }
+      - { concept: method.software_prototyping, weight: 0.25 }
+    confidence: provisional
+
+  - id: population-distribution-analysis
+    title: "What's the most evenly populated country on earth?"
+    url: https://www.rpmaxwell.com/blog/2026/12/8/whats-the-most-evenly-populated-country-on-earth
+    status: published
+    topics:
+      - { concept: "Population geography and spatial distribution", lcc: lcc.G, lcc_node: "GF101-127", weight: 0.45 }
+      - { concept: "Demography", lcc: lcc.H, lcc_node: "HB848-3697", weight: 0.30 }
+      - { concept: "Economic geography", lcc: lcc.H, lcc_node: "HF1021-1027", weight: 0.15 }
+      - { concept: "Geospatial data and computing", lcc: lcc.T, lcc_node: "T57-57.97", weight: 0.10,
+          lcc_note: "LCC puts geographic information systems at G70.212-.215, in class G." }
+    methods:
+      - { concept: method.statistics, weight: 0.30 }
+      - { concept: method.data_visualization, weight: 0.25 }
+      - { concept: method.computational_methods, weight: 0.20 }
+      - { concept: method.observation, weight: 0.15 }
+      - { concept: method.regression, weight: 0.10 }
+    confidence: provisional
+
+  - id: minor-league-baseball-analysis
+    title: "Minor League Baseball Makes No Sense"
+    url: https://www.rpmaxwell.com/blog/2026/12/16/minor-league-baseball-makes-no-sense
+    status: published
+    topics:
+      - { concept: "Baseball and recreation", lcc: lcc.G, lcc_node: "GV862-881.6", weight: 0.35 }
+      - { concept: "Economics of sport", lcc: lcc.H, lcc_node: "HD", weight: 0.30,
+          lcc_note: "Economic aspects of sport sit in G (GV716, and baseball's own financial and business aspects within GV862-881.6). No H range fits, so this stays at subclass HD." }
+      - { concept: "Demography and per-capita attendance", lcc: lcc.H, lcc_node: "HB848-3697", weight: 0.20 }
+      - { concept: "Statistics", lcc: lcc.Q, lcc_node: "QA276", weight: 0.15 }
+    methods:
+      - { concept: method.statistics, weight: 0.40 }
+      - { concept: method.regression, weight: 0.30 }
+      - { concept: method.data_visualization, weight: 0.20 }
+      - { concept: method.observation, weight: 0.10 }
+    confidence: provisional
+
+  - id: retro-game-reverse-engineering
+    title: "Engineering Nostalgia"
+    url: https://www.rpmaxwell.com/blog/2026/11/19/engineering-nostalgia
+    status: published
+    topics:
+      - { concept: "Computer games", lcc: lcc.T, lcc_node: "T", weight: 0.45,
+          lcc_note: "LCC puts computer games at GV1469.15-1469.62 (class G). No T range fits, so this stays at the class node." }
+      - { concept: "Computer science and software", lcc: lcc.Q, lcc_node: "Q334-336", weight: 0.35,
+          lcc_note: "Placed at artificial intelligence because the article's substance is game-playing agents, autopilots and decision models." }
+      - { concept: "Computing history", lcc: lcc.Z, lcc_node: "Z", weight: 0.20,
+          lcc_note: "History of computing is QA76.17 (class Q). No Z range fits, so this stays at the class node." }
+    methods:
+      - { concept: method.computational_methods, weight: 0.30 }
+      - { concept: method.design_and_construction, weight: 0.30 }
+      - { concept: method.experiment, weight: 0.20 }
+      - { concept: method.information_analysis, weight: 0.20 }
+    confidence: provisional

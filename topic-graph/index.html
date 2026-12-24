@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blog topic and method map</title>
+<meta name="claude:search" content="An interactive bubble map of blog posts placed by subject in a 2D embedding of the Library of Congress Classification tree. Each bubble sits at the weighted centroid of a post's topics, its size shows topic dispersion, and its color blends the post's methods. Sliders adjust the tree-distance parameters; hovering shows topic spokes and method breakdowns.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
+<style>
+.viz-root{
+  color-scheme: light;
+  --surface-1:#ffffff; --surface-2:#f6f6f4; --hull:#ecebe7; --hull-stroke:#d9d7d1;
+  --text-primary:#191919; --text-secondary:#666666; --text-tertiary:#999;
+  --grid:#e6e6e6; --node:#9a9890; --spoke:#191919; --accent:#257de0;
+}
+@media (prefers-color-scheme: dark){
+  :root:where(:not([data-theme="light"])) .viz-root{
+    color-scheme: dark;
+    --surface-1:#191919; --surface-2:#222221; --hull:#262624; --hull-stroke:#3a3936;
+    --text-primary:#efefef; --text-secondary:#9c9c9c; --text-tertiary:#6e6e6e;
+    --grid:#2c2c2c; --node:#77756f; --spoke:#efefef; --accent:#338ced;
+  }
+}
+:root[data-theme="dark"] .viz-root{
+  color-scheme: dark;
+  --surface-1:#191919; --surface-2:#222221; --hull:#262624; --hull-stroke:#3a3936;
+  --text-primary:#efefef; --text-secondary:#9c9c9c; --text-tertiary:#6e6e6e;
+  --grid:#2c2c2c; --node:#77756f; --spoke:#efefef; --accent:#338ced;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--surface-1)}
+body{font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.viz-root{background:var(--surface-1);color:var(--text-primary);max-width:1280px;margin:0 auto;padding:12px 12px 32px}
+h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
+.sub{color:var(--text-secondary);margin:0 0 14px;max-width:820px}
+.controls{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;padding:10px 0;border-top:1px solid var(--grid);border-bottom:1px solid var(--grid);margin-bottom:12px;font-size:13px;color:var(--text-secondary)}
+.controls label{display:flex;align-items:center;gap:8px}
+.controls input[type=range]{width:120px;accent-color:var(--accent)}
+.controls output{font-variant-numeric:tabular-nums;color:var(--text-primary);min-width:2.6em}
+.controls select{font:inherit;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--grid);border-radius:6px;padding:2px 6px}
+.diag{margin-left:auto;font-variant-numeric:tabular-nums}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px}
+@media (max-width:900px){.main{grid-template-columns:1fr}}
+.chart{position:relative;background:var(--surface-2);border-radius:10px;overflow:hidden}
+svg#map{display:block;width:100%;height:auto;touch-action:none}
+.hull{fill:var(--hull);stroke:var(--hull-stroke);stroke-width:1}
+.hull-label{fill:var(--text-tertiary);font-weight:700;font-size:24px;pointer-events:none}
+.h{pointer-events:all}
+.hull-caption{fill:var(--text-tertiary);font-size:11px;pointer-events:none}
+.tree-edge{stroke:var(--hull-stroke);stroke-width:1;fill:none}
+.node{fill:var(--node)}
+.node-label{fill:var(--text-secondary);font-size:10px;pointer-events:none}
+.post .disc{stroke-width:1.5}
+.post .center{stroke:var(--surface-2);stroke-width:2}
+.post-label{fill:var(--text-primary);font-size:11.5px;font-weight:550;pointer-events:none;paint-order:stroke;stroke:var(--surface-2);stroke-width:3px;stroke-linejoin:round}
+.post.dim{opacity:.18}
+.spoke{stroke:var(--spoke);stroke-linecap:round;opacity:.55;pointer-events:none}
+.spoke-end{fill:var(--surface-2);stroke:var(--spoke);stroke-width:1.5;pointer-events:none}
+.hit{fill:transparent;cursor:pointer}
+aside{font-size:13px}
+aside h2{font-size:15px;margin:0 0 2px}
+aside .muted{color:var(--text-secondary)}
+aside table{width:100%;border-collapse:collapse;margin:6px 0 12px;font-variant-numeric:tabular-nums}
+aside td{padding:3px 0;border-bottom:1px solid var(--grid);vertical-align:top}
+aside td.w{text-align:right;width:3.5em}
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--text-secondary)}
+.bar{display:flex;height:14px;gap:2px;margin:6px 0 4px}
+.bar span{display:block;height:100%;border-radius:3px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.mix{display:flex;align-items:center;gap:10px;margin:8px 0}
+.mix .big{width:34px;height:34px;border-radius:50%}
+.legend{display:flex;flex-wrap:wrap;gap:14px 28px;margin:16px 0 6px;font-size:12.5px}
+.legend .grp b{display:block;margin-bottom:2px;font-weight:600}
+.legend .grp div{color:var(--text-secondary);line-height:1.6}
+.legend-note{color:var(--text-secondary);font-size:12.5px;margin:0 0 12px;max-width:900px}
+details{border-top:1px solid var(--grid);padding:10px 0}
+summary{cursor:pointer;font-weight:600}
+details .body{max-width:900px;color:var(--text-primary)}
+details table{border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;margin-top:8px;width:100%}
+details th,details td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid var(--grid);vertical-align:top}
+details th{color:var(--text-secondary);font-weight:600}
+.flag{color:#b35c00}
+:root[data-theme="dark"] .flag{color:#f2a600}
+a{color:var(--accent)}
+.tip{position:absolute;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--grid);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 2px 10px rgba(0,0,0,.12);opacity:0;transition:opacity .1s;max-width:260px}
+</style>
+</head>
+<body>
+<div class="viz-root">
+
+  <div class="main">
+    <div class="chart"><svg id="map"></svg><div class="tip" id="tip"></div></div>
+    <aside id="panel"></aside>
+  </div>
+
+  <div class="legend" id="legend"></div>
+  <p class="legend-note">Methods are colored by their top concept in the SKOS scheme. Narrower concepts are lighter or darker steps of their parent’s hue, so a post whose methods all fall in one family stays close to that family’s hue. Posts that mix families take an in-between hue but keep their saturation instead of washing out to grey, so the ring, not the fill, is the place to read the exact mix. Dashed outlines mark posts that are not yet confirmed as catalog records.</p>
+
+  <details><summary>How the map works</summary><div class="body" id="howto"></div></details>
+  <details><summary>How the map really works</summary><div class="body" id="howto2"></div></details>
+  <details><summary>Data table</summary><div class="body" id="table"></div></details>
+  <details><summary>LCC node assignments</summary><div class="body" id="refine"></div></details>
+</div>
+
+<script type="text/yaml" id="seed">
+# Rob's Miscellaneous Blog — classification seed
+#
+# This is a working draft, not a final catalog.
+# Each topic keeps its broad Library of Congress Classification (LCC) class
+# in `lcc`, and adds `lcc_node`: the narrowest LCC number or range that fits
+# the article. These nodes were assigned in v0.2 after re-reading each
+# published article. Ranges come from the LCC outlines
+# (loc.gov/aba/cataloging/classification/lcco/); single numbers were checked
+# against LoC linked-data records or library catalog call numbers.
+# `lcc_note` records cases where LCC would likely use a different class than
+# `lcc`. Those moves are not applied yet.
+#
+# Weights are editorial estimates of each topic's share of the article's
+# intellectual content. They should sum to 1.0 within each section.
+#
+# Methods are local concept IDs intended to become a SKOS concept scheme.
+# SKOS supplies the vocabulary structure and relationships; it does not
+# prescribe a list of methods or a color system.
+
+schema_version: 0.2
+
+classification_sources:
+  topics:
+    name: Library of Congress Classification
+    url: https://www.loc.gov/aba/cataloging/classification/lcco/
+    granularity: class_plus_lcc_node
+  methods:
+    name: Local methods concept scheme using SKOS data model
+    skos_reference: https://www.w3.org/TR/skos-reference/
+    note: >
+      Method concepts and their definitions are locally curated. SKOS
+      broader/narrower/related relationships express their semantic structure.
+
+topic_classes:
+  - id: lcc.A
+    label: General works
+  - id: lcc.B
+    label: Philosophy, psychology, religion
+  - id: lcc.C
+    label: Auxiliary sciences of history
+  - id: lcc.D
+    label: World history and history of Europe, Asia, Africa, Australia, etc.
+  - id: lcc.E
+    label: History of the Americas (general)
+  - id: lcc.F
+    label: History of the Americas (local)
+  - id: lcc.G
+    label: Geography, anthropology, recreation
+  - id: lcc.H
+    label: Social sciences
+  - id: lcc.J
+    label: Political science
+  - id: lcc.K
+    label: Law
+  - id: lcc.L
+    label: Education
+  - id: lcc.M
+    label: Music
+  - id: lcc.N
+    label: Fine arts
+  - id: lcc.P
+    label: Language and literature
+  - id: lcc.Q
+    label: Science
+  - id: lcc.R
+    label: Medicine
+  - id: lcc.S
+    label: Agriculture
+  - id: lcc.T
+    label: Technology
+  - id: lcc.U
+    label: Military science
+  - id: lcc.V
+    label: Naval science
+  - id: lcc.Z
+    label: Bibliography, library science, information resources
+
+method_concepts:
+  - id: method.observation
+    label: Observation and measurement
+    definition: Systematic collection of observations or measurements.
+    broader: method.empirical_inquiry
+  - id: method.experiment
+    label: Experimentation
+    definition: Deliberate intervention or controlled testing to examine outcomes.
+    broader: method.empirical_inquiry
+  - id: method.empirical_inquiry
+    label: Empirical inquiry
+    definition: Investigation grounded in observed or measured evidence.
+  - id: method.statistics
+    label: Statistical analysis
+    definition: Use of statistical summaries or inference to analyze data.
+    broader: method.quantitative_analysis
+  - id: method.regression
+    label: Regression analysis
+    definition: Modeling relationships between an outcome and explanatory variables.
+    broader: method.statistics
+  - id: method.survival_analysis
+    label: Survival analysis
+    definition: Analysis of time-to-event outcomes, including censored observations.
+    broader: method.statistics
+  - id: method.bayesian_inference
+    label: Bayesian inference
+    definition: Updating probability distributions in light of evidence.
+    broader: method.statistics
+  - id: method.quantitative_analysis
+    label: Quantitative analysis
+    definition: Analysis using numerical data and mathematical techniques.
+  - id: method.data_engineering
+    label: Data engineering
+    definition: Collecting, transforming, integrating, and storing data for analysis.
+    broader: method.computational_methods
+  - id: method.computational_methods
+    label: Computational methods
+    definition: Methods that use computation to represent, transform, or analyze problems.
+  - id: method.software_prototyping
+    label: Software prototyping
+    definition: Building a working software artifact to explore or deliver an idea.
+    broader: method.design_and_construction
+  - id: method.design_and_construction
+    label: Design and construction
+    definition: Creating or assembling an artifact, system, or process.
+  - id: method.data_visualization
+    label: Data visualization
+    definition: Encoding data or analytical results in visual form.
+    broader: method.information_analysis
+  - id: method.information_analysis
+    label: Information analysis
+    definition: Organizing, interpreting, or communicating information.
+  - id: method.financial_modeling
+    label: Financial modeling
+    definition: Quantitative representation of financial flows, balances, or decisions.
+    broader: method.quantitative_analysis
+  - id: method.system_design
+    label: System design
+    definition: Designing the structure and behavior of a technical or organizational system.
+    broader: method.design_and_construction
+  - id: method.automation
+    label: Automation
+    definition: Using software or mechanisms to perform repeatable tasks.
+    broader: method.computational_methods
+
+posts:
+  - id: building-conversion-rate-model
+    title: Building a Conversion Rate Model
+    url: https://www.rpmaxwell.com/blog/2019/5/1/building-a-conversion-rate-model
+    status: published
+    topics:
+      - { concept: "Trial conversion and subscription behavior", lcc: lcc.H, lcc_node: "HF5415.32-5415.332", weight: 0.35 }
+      - { concept: "Business and product analytics", lcc: lcc.H, lcc_node: "HF5415.2", weight: 0.25 }
+      - { concept: "Probability and statistics", lcc: lcc.Q, lcc_node: "QA276", weight: 0.20 }
+      - { concept: "Computing and data analysis", lcc: lcc.T, lcc_node: "T57-57.97", weight: 0.20 }
+    methods:
+      - { concept: method.survival_analysis, weight: 0.35 }
+      - { concept: method.regression, weight: 0.25 }
+      - { concept: method.bayesian_inference, weight: 0.20 }
+      - { concept: method.data_visualization, weight: 0.10 }
+      - { concept: method.statistics, weight: 0.10 }
+    confidence: provisional
+
+  - id: data-driven-key-results-conversion-rate
+    title: "Data Driven Key Results: Conversion Rate"
+    url: https://www.rpmaxwell.com/blog/2019/5/5/data-driven-key-results-conversion-rate
+    status: published
+    topics:
+      - { concept: "Business management and decision-making", lcc: lcc.H, lcc_node: "HD30.65", weight: 0.55 }
+      - { concept: "Product analytics and measurement", lcc: lcc.H, lcc_node: "HF5415.2", weight: 0.30 }
+      - { concept: "Statistics and uncertainty", lcc: lcc.Q, lcc_node: "QA279.5", weight: 0.15 }
+    methods:
+      - { concept: method.statistics, weight: 0.30 }
+      - { concept: method.bayesian_inference, weight: 0.25 }
+      - { concept: method.regression, weight: 0.20 }
+      - { concept: method.data_visualization, weight: 0.15 }
+      - { concept: method.observation, weight: 0.10 }
+    confidence: provisional
+
+  - id: collecting-education-data
+    title: Collecting Education Data
+    url: https://www.rpmaxwell.com/blog/2019/3/25/collecting-education-data
+    status: published
+    topics:
+      - { concept: "Education systems and school data", lcc: lcc.L, lcc_node: "LB2846", weight: 0.50 }
+      - { concept: "Social science research and educational measurement", lcc: lcc.H, lcc_node: "HA29-32", weight: 0.25 }
+      - { concept: "Database and information systems", lcc: lcc.T, lcc_node: "T58.6-58.62", weight: 0.25 }
+    methods:
+      - { concept: method.data_engineering, weight: 0.45 }
+      - { concept: method.system_design, weight: 0.25 }
+      - { concept: method.observation, weight: 0.15 }
+      - { concept: method.statistics, weight: 0.15 }
+    confidence: provisional
+
+  - id: settleup
+    title: SettleUp
+    url: https://www.rpmaxwell.com/blog/2019/3/5/settleup
+    status: published
+    topics:
+      - { concept: "Household finance and expense sharing", lcc: lcc.H, lcc_node: "HG179", weight: 0.55 }
+      - { concept: "Software applications and information systems", lcc: lcc.T, lcc_node: "T58.5-58.64", weight: 0.30 }
+      - { concept: "Product design", lcc: lcc.T, lcc_node: "TS171-171.4", weight: 0.15,
+          lcc_note: "TS171 is design of manufactured products. The article's design discussion is about software and spreadsheet workflow, which LCC puts under QA76.9 (user interfaces) in class Q." }
+    methods:
+      - { concept: method.software_prototyping, weight: 0.35 }
+      - { concept: method.system_design, weight: 0.30 }
+      - { concept: method.automation, weight: 0.20 }
+      - { concept: method.financial_modeling, weight: 0.15 }
+    confidence: provisional
+
+  - id: german-verb-conjugator
+    title: German Verb Conjugator
+    status: needs_catalog_confirmation
+    topics:
+      - { concept: "German language and grammar", lcc: lcc.P, lcc_node: "PF3001-5999", weight: 0.65 }
+      - { concept: "Language learning and education", lcc: lcc.L, lcc_node: "LB1028.5", weight: 0.20 }
+      - { concept: "Software applications", lcc: lcc.T, lcc_node: "T58.5-58.64", weight: 0.15 }
+    methods:
+      - { concept: method.software_prototyping, weight: 0.45 }
+      - { concept: method.information_analysis, weight: 0.25 }
+      - { concept: method.automation, weight: 0.20 }
+      - { concept: method.data_engineering, weight: 0.10 }
+    confidence: provisional
+    notes: Not in the blog's post list as of 2026-12-23, so it has no permalink. Nodes were assigned from the concept labels only.
+
+  - id: personal-finance-with-data-science-part-1
+    title: "Personal Finance With Data Science: Part 1"
+    url: https://www.rpmaxwell.com/blog/2019/4/3/personal-finance-with-data-science-part-1
+    status: published
+    topics:
+      - { concept: "Personal finance", lcc: lcc.H, lcc_node: "HG179", weight: 0.55 }
+      - { concept: "Data science and computing", lcc: lcc.T, lcc_node: "T57-57.97", weight: 0.30 }
+      - { concept: "Statistics", lcc: lcc.Q, lcc_node: "QA273-274.9", weight: 0.15 }
+    methods:
+      - { concept: method.statistics, weight: 0.35 }
+      - { concept: method.financial_modeling, weight: 0.30 }
+      - { concept: method.data_visualization, weight: 0.20 }
+      - { concept: method.data_engineering, weight: 0.15 }
+    confidence: provisional
+
+  - id: gartenbox-iot-plant-monitoring
+    title: "GartenBox - IoT plant monitoring"
+    url: https://www.rpmaxwell.com/blog/2019/6/5/gartenbox-iot-plant-monitoring
+    status: published
+    topics:
+      - { concept: "Plant cultivation and horticulture", lcc: lcc.S, lcc_node: "SB419-419.3", weight: 0.35 }
+      - { concept: "Sensors and electronics", lcc: lcc.T, lcc_node: "TK7895.E42", weight: 0.40 }
+      - { concept: "Computing and networked devices", lcc: lcc.T, lcc_node: "TK5105.8857", weight: 0.25 }
+    methods:
+      - { concept: method.observation, weight: 0.25 }
+      - { concept: method.experiment, weight: 0.20 }
+      - { concept: method.system_design, weight: 0.30 }
+      - { concept: method.software_prototyping, weight: 0.25 }
+    confidence: provisional
+
+  - id: population-distribution-analysis
+    title: "What's the most evenly populated country on earth?"
+    url: https://www.rpmaxwell.com/blog/2026/12/8/whats-the-most-evenly-populated-country-on-earth
+    status: published
+    topics:
+      - { concept: "Population geography and spatial distribution", lcc: lcc.G, lcc_node: "GF101-127", weight: 0.45 }
+      - { concept: "Demography", lcc: lcc.H, lcc_node: "HB848-3697", weight: 0.30 }
+      - { concept: "Economic geography", lcc: lcc.H, lcc_node: "HF1021-1027", weight: 0.15 }
+      - { concept: "Geospatial data and computing", lcc: lcc.T, lcc_node: "T57-57.97", weight: 0.10,
+          lcc_note: "LCC puts geographic information systems at G70.212-.215, in class G." }
+    methods:
+      - { concept: method.statistics, weight: 0.30 }
+      - { concept: method.data_visualization, weight: 0.25 }
+      - { concept: method.computational_methods, weight: 0.20 }
+      - { concept: method.observation, weight: 0.15 }
+      - { concept: method.regression, weight: 0.10 }
+    confidence: provisional
+
+  - id: minor-league-baseball-analysis
+    title: "Minor League Baseball Makes No Sense"
+    url: https://www.rpmaxwell.com/blog/2026/12/16/minor-league-baseball-makes-no-sense
+    status: published
+    topics:
+      - { concept: "Baseball and recreation", lcc: lcc.G, lcc_node: "GV862-881.6", weight: 0.35 }
+      - { concept: "Economics of sport", lcc: lcc.H, lcc_node: "HD", weight: 0.30,
+          lcc_note: "Economic aspects of sport sit in G (GV716, and baseball's own financial and business aspects within GV862-881.6). No H range fits, so this stays at subclass HD." }
+      - { concept: "Demography and per-capita attendance", lcc: lcc.H, lcc_node: "HB848-3697", weight: 0.20 }
+      - { concept: "Statistics", lcc: lcc.Q, lcc_node: "QA276", weight: 0.15 }
+    methods:
+      - { concept: method.statistics, weight: 0.40 }
+      - { concept: method.regression, weight: 0.30 }
+      - { concept: method.data_visualization, weight: 0.20 }
+      - { concept: method.observation, weight: 0.10 }
+    confidence: provisional
+
+  - id: retro-game-reverse-engineering
+    title: "Engineering Nostalgia"
+    url: https://www.rpmaxwell.com/blog/2026/11/19/engineering-nostalgia
+    status: published
+    topics:
+      - { concept: "Computer games", lcc: lcc.T, lcc_node: "T", weight: 0.45,
+          lcc_note: "LCC puts computer games at GV1469.15-1469.62 (class G). No T range fits, so this stays at the class node." }
+      - { concept: "Computer science and software", lcc: lcc.Q, lcc_node: "Q334-336", weight: 0.35,
+          lcc_note: "Placed at artificial intelligence because the article's substance is game-playing agents, autopilots and decision models." }
+      - { concept: "Computing history", lcc: lcc.Z, lcc_node: "Z", weight: 0.20,
+          lcc_note: "History of computing is QA76.17 (class Q). No Z range fits, so this stays at the class node." }
+    methods:
+      - { concept: method.computational_methods, weight: 0.30 }
+      - { concept: method.design_and_construction, weight: 0.30 }
+      - { concept: method.experiment, weight: 0.20 }
+      - { concept: method.information_analysis, weight: 0.20 }
+    confidence: provisional
+
+</script>
+
+<script>
+"use strict";
+/* Embedding: ?theme=light|dark forces a theme; when framed, report height to the parent page. */
+(function(){
+  try { const th = new URLSearchParams(location.search).get("theme"); if (th === "light" || th === "dark") document.documentElement.dataset.theme = th; } catch (e) {}
+  if (window.parent === window) return;
+  let last = 0;
+  const send = () => { const h = Math.ceil(document.documentElement.scrollHeight); if (h !== last) { last = h; window.parent.postMessage({type:"blog-topic-map-height", height:h}, "*"); } };
+  const ro = new ResizeObserver(send);
+  addEventListener("DOMContentLoaded", () => { ro.observe(document.body); send(); });
+  addEventListener("load", send);
+})();
+/* ------------------------------------------------------------------
+   1. LCC outline: only the branches this blog needs.
+   code -> {parent, caption, src}. Class nodes are single letters.
+   src says where the number was checked:
+     outline = LCC outline PDFs (loc.gov/aba/cataloging/classification/lcco/)
+     linked  = LoC linked-data classification record (id.loc.gov)
+     catalog = call numbers in library catalog records / LoC CIP data
+   Which node each topic uses lives in the YAML (topics[].lcc_node).
+------------------------------------------------------------------- */
+const CLASS_ORDER = "ABCDEFGHJKLMNPQRSTUVZ".split("");
+const LCC = {
+  "GF":                 {parent:"G",  caption:"Human ecology. Anthropogeography", src:"outline"},
+  "GF101-127":          {parent:"GF", caption:"Settlements", src:"outline"},
+  "GV":                 {parent:"G",  caption:"Recreation. Leisure", src:"outline"},
+  "GV557-1198.995":     {parent:"GV", caption:"Sports", src:"outline"},
+  "GV861-1017":         {parent:"GV557-1198.995", caption:"Ball games", src:"outline"},
+  "GV862-881.6":        {parent:"GV861-1017", caption:"Baseball", src:"linked"},
+  "GV1199-1570":        {parent:"GV", caption:"Games and amusements", src:"outline"},
+  "GV1469.15-1469.62":  {parent:"GV1199-1570", caption:"Computer games. Video games", src:"outline"},
+  "HA":                 {parent:"H",  caption:"Statistics", src:"outline"},
+  "HA29-32":            {parent:"HA", caption:"Theory and method of social science statistics", src:"outline"},
+  "HB":                 {parent:"H",  caption:"Economic theory. Demography", src:"outline"},
+  "HB848-3697":         {parent:"HB", caption:"Demography. Population. Vital events", src:"outline"},
+  "HD":                 {parent:"H",  caption:"Industries. Land use. Labor", src:"outline"},
+  "HD28-70":            {parent:"HD", caption:"Management. Industrial management", src:"outline"},
+  "HD30.65":            {parent:"HD28-70", caption:"Management by objectives", src:"catalog"},
+  "HF":                 {parent:"H",  caption:"Commerce", src:"outline"},
+  "HF1021-1027":        {parent:"HF", caption:"Commercial geography. Economic geography", src:"outline"},
+  "HF5410-5417.5":      {parent:"HF", caption:"Marketing. Distribution of products", src:"outline"},
+  "HF5415.2":           {parent:"HF5410-5417.5", caption:"Marketing research", src:"catalog"},
+  "HF5415.32-5415.332": {parent:"HF5410-5417.5", caption:"Consumer behavior. Consumer research", src:"catalog"},
+  "HG":                 {parent:"H",  caption:"Finance", src:"outline"},
+  "HG179":              {parent:"HG", caption:"Personal finance", src:"outline"},
+  "LB":                 {parent:"L",  caption:"Theory and practice of education", src:"outline"},
+  "LB1025-1050.75":     {parent:"LB", caption:"Teaching (principles and practice)", src:"outline"},
+  "LB1028.5":           {parent:"LB1025-1050.75", caption:"Computer-assisted instruction", src:"catalog"},
+  "LB2801-3095":        {parent:"LB", caption:"School administration and organization", src:"outline"},
+  "LB2846":             {parent:"LB2801-3095", caption:"Educational statistics", src:"catalog"},
+  "PF":                 {parent:"P",  caption:"West Germanic languages", src:"outline"},
+  "PF3001-5999":        {parent:"PF", caption:"German", src:"outline"},
+  "Q1-390":             {parent:"Q",  caption:"Science (General)", src:"outline"},
+  "Q300-390":           {parent:"Q1-390", caption:"Cybernetics", src:"outline"},
+  "Q334-336":           {parent:"Q300-390", caption:"Artificial intelligence", src:"catalog"},
+  "QA":                 {parent:"Q",  caption:"Mathematics", src:"outline"},
+  "QA75.5-76.95":       {parent:"QA", caption:"Electronic computers. Computer science", src:"outline"},
+  "QA76.17":            {parent:"QA75.5-76.95", caption:"History of computers", src:"catalog"},
+  "QA273-280":          {parent:"QA", caption:"Probabilities. Mathematical statistics", src:"outline"},
+  "QA273-274.9":        {parent:"QA273-280", caption:"Probabilities", src:"catalog"},
+  "QA276":              {parent:"QA273-280", caption:"Mathematical statistics", src:"catalog"},
+  "QA279.5":            {parent:"QA273-280", caption:"Bayesian statistical decision theory", src:"catalog"},
+  "SB":                 {parent:"S",  caption:"Plant culture", src:"outline"},
+  "SB403-450.87":       {parent:"SB", caption:"Flowers and flower culture. Ornamental plants", src:"outline"},
+  "SB419-419.3":        {parent:"SB403-450.87", caption:"Indoor gardening and houseplants", src:"outline"},
+  "T1-995":             {parent:"T",  caption:"Technology (General)", src:"outline"},
+  "T55.4-60.8":         {parent:"T1-995", caption:"Industrial engineering. Management engineering", src:"outline"},
+  "T57-57.97":          {parent:"T55.4-60.8", caption:"Applied mathematics. Quantitative methods", src:"outline"},
+  "T58.5-58.64":        {parent:"T55.4-60.8", caption:"Information technology", src:"outline"},
+  "T58.6-58.62":        {parent:"T58.5-58.64", caption:"Management information systems", src:"outline"},
+  "TK":                 {parent:"T",  caption:"Electrical engineering. Electronics", src:"outline"},
+  "TK5101-6720":        {parent:"TK", caption:"Telecommunication", src:"outline"},
+  "TK5105.8857":        {parent:"TK5101-6720", caption:"Internet of things", src:"catalog"},
+  "TK7800-8360":        {parent:"TK", caption:"Electronics", src:"outline"},
+  "TK7885-7895":        {parent:"TK7800-8360", caption:"Computer engineering. Computer hardware", src:"outline"},
+  "TK7895.E42":         {parent:"TK7885-7895", caption:"Embedded computer systems", src:"catalog"},
+  "TS":                 {parent:"T",  caption:"Manufactures", src:"outline"},
+  "TS155-194":          {parent:"TS", caption:"Production management. Operations management", src:"outline"},
+  "TS171-171.4":        {parent:"TS155-194", caption:"Product design", src:"catalog"}
+};
+const SRC_LABEL = {outline:"LCC outline", linked:"LoC linked data", catalog:"catalog call numbers"};
+const CLASS_CAPTION = {}; // filled from YAML topic_classes
+
+/* ------------------------------------------------------------------
+   2. Method colors: top concept gets a hue; narrower concepts are
+   lightness steps of the parent in OKLab. Palette validated all-pairs
+   (CVD ΔE ≥ 8, normal-vision ΔE ≥ 15) on a light surface.
+------------------------------------------------------------------- */
+const TOP_HUES = {
+  "method.quantitative_analysis":   "#257de0",
+  "method.computational_methods":   "#f2a600",
+  "method.empirical_inquiry":       "#008a17",
+  "method.design_and_construction": "#ec4647",
+  "method.information_analysis":    "#00b894"
+};
+const STEP = [-0.09, 0.09, -0.16, 0.16, -0.05, 0.05];
+
+/* ---------- OKLab ---------- */
+const toLin = c => (c <= 0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4));
+const toGam = c => (c <= 0.0031308 ? 12.92*c : 1.055*Math.pow(c, 1/2.4) - 0.055);
+function hexToOklab(hex){
+  const n = parseInt(hex.slice(1),16);
+  const r = toLin((n>>16&255)/255), g = toLin((n>>8&255)/255), b = toLin((n&255)/255);
+  const l = Math.cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b);
+  const m = Math.cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b);
+  const s = Math.cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b);
+  return [0.2104542553*l + 0.7936177850*m - 0.0040720468*s,
+          1.9779984951*l - 2.4285922050*m + 0.4505937099*s,
+          0.0259040371*l + 0.7827717662*m - 0.8086757660*s];
+}
+function oklabToHex([L,a,b]){
+  const l = (L + 0.3963377774*a + 0.2158037573*b)**3;
+  const m = (L - 0.1055613458*a - 0.0638541728*b)**3;
+  const s = (L - 0.0894841775*a - 1.2914855480*b)**3;
+  const rgb = [ 4.0767416621*l - 3.3077115913*m + 0.2309699292*s,
+               -1.2684380046*l + 2.6097574011*m - 0.3413193965*s,
+               -0.0041960863*l - 0.7034186147*m + 1.7076147010*s];
+  return "#" + rgb.map(c => Math.round(Math.max(0,Math.min(1,toGam(Math.max(0,c))))*255).toString(16).padStart(2,"0")).join("");
+}
+function mixColors(entries, mode){ // entries: [{hex, w}]
+  const tot = d3.sum(entries, e => e.w) || 1;
+  let L=0,A=0,B=0,C=0;
+  for (const e of entries){
+    const [l,a,b] = hexToOklab(e.hex), w = e.w/tot;
+    L+=w*l; A+=w*a; B+=w*b; C+=w*Math.hypot(a,b);
+  }
+  if (mode === "chroma"){ const c = Math.hypot(A,B); if (c > 1e-6){ A *= C/c; B *= C/c; } }
+  return oklabToHex([L,A,B]);
+}
+
+/* ---------- linear algebra ---------- */
+function jacobiEigen(Ain){
+  const n = Ain.length, A = Ain.map(r => r.slice()), V = A.map((_,i)=>A.map((_,j)=>+(i===j)));
+  for (let sweep=0; sweep<100; sweep++){
+    let off = 0;
+    for (let p=0;p<n;p++) for (let q=p+1;q<n;q++) off += A[p][q]*A[p][q];
+    if (off < 1e-18) break;
+    for (let p=0;p<n;p++) for (let q=p+1;q<n;q++){
+      if (Math.abs(A[p][q]) < 1e-15) continue;
+      const th = (A[q][q]-A[p][p])/(2*A[p][q]);
+      const t = Math.sign(th||1)/(Math.abs(th)+Math.sqrt(th*th+1));
+      const c = 1/Math.sqrt(t*t+1), s = t*c;
+      for (let k=0;k<n;k++){ const akp=A[k][p], akq=A[k][q]; A[k][p]=c*akp-s*akq; A[k][q]=s*akp+c*akq; }
+      for (let k=0;k<n;k++){ const apk=A[p][k], aqk=A[q][k]; A[p][k]=c*apk-s*aqk; A[q][k]=s*apk+c*aqk; }
+      for (let k=0;k<n;k++){ const vkp=V[k][p], vkq=V[k][q]; V[k][p]=c*vkp-s*vkq; V[k][q]=s*vkp+c*vkq; }
+    }
+  }
+  const vals = A.map((r,i)=>r[i]);
+  const order = d3.range(n).sort((i,j)=>vals[j]-vals[i]);
+  return {values: order.map(i=>vals[i]), vectors: order.map(i=>V.map(r=>r[i]))};
+}
+function classicalMDS(D){
+  const n = D.length, D2 = D.map(r=>r.map(v=>v*v));
+  const rm = D2.map(r=>d3.mean(r)), gm = d3.mean(rm);
+  const B = D2.map((r,i)=>r.map((v,j)=>-0.5*(v - rm[i] - rm[j] + gm)));
+  const {values, vectors} = jacobiEigen(B);
+  const pos = values.filter(v=>v>0), explained = (Math.max(0,values[0])+Math.max(0,values[1]))/d3.sum(pos);
+  const X = d3.range(n).map(i=>[vectors[0][i]*Math.sqrt(Math.max(values[0],0)), vectors[1][i]*Math.sqrt(Math.max(values[1],0))]);
+  return {X, explained, negShare: d3.sum(values.filter(v=>v<0), v=>-v)/d3.sum(values, v=>Math.abs(v))};
+}
+function smacof(D, X0, iters=500){
+  const n = D.length; let X = X0.map(p=>p.slice());
+  const stress = X => { let num=0, den=0;
+    for (let i=0;i<n;i++) for (let j=i+1;j<n;j++){ const d=Math.hypot(X[i][0]-X[j][0],X[i][1]-X[j][1]); num+=(d-D[i][j])**2; den+=D[i][j]**2; }
+    return Math.sqrt(num/den); };
+  let prev = stress(X);
+  for (let it=0; it<iters; it++){
+    const Xn = X.map(()=>[0,0]);
+    for (let i=0;i<n;i++){
+      let bii = 0;
+      for (let j=0;j<n;j++){ if (i===j) continue;
+        const d = Math.hypot(X[i][0]-X[j][0], X[i][1]-X[j][1]);
+        const bij = d > 1e-12 ? -D[i][j]/d : 0;
+        bii -= bij; Xn[i][0] += bij*X[j][0]; Xn[i][1] += bij*X[j][1];
+      }
+      Xn[i][0] += bii*X[i][0]; Xn[i][1] += bii*X[i][1];
+      Xn[i][0] /= n; Xn[i][1] /= n;
+    }
+    X = Xn; const s = stress(X);
+    if (prev - s < 1e-10) { prev = s; break; } prev = s;
+  }
+  return {X, stress: prev};
+}
+const pearson = (a,b) => { const ma=d3.mean(a), mb=d3.mean(b); let n=0,da=0,db=0;
+  for (let i=0;i<a.length;i++){ n+=(a[i]-ma)*(b[i]-mb); da+=(a[i]-ma)**2; db+=(b[i]-mb)**2; } return n/Math.sqrt(da*db); };
+
+/* ---------- LCC shelf order (call-number linearisation) ---------- */
+function parseCode(code){
+  const m = code.match(/^([A-Z]{1,3})(?:(\d+(?:\.\d+)?)(?:\.[A-Z]\d*)?(?:-(?:[A-Z]{1,3})?(\d+(?:\.\d+)?))?)?$/);
+  if (!m) throw new Error("Bad LCC code " + code);
+  const start = m[2]!=null ? +m[2] : null, end = m[3]!=null ? +m[3] : start;
+  return {letters:m[1], start, end};
+}
+function shelfKey(code){
+  const {letters, start, end} = parseCode(code);
+  const ci = CLASS_ORDER.indexOf(letters[0]);
+  if (letters.length === 1 && start == null) return (ci + 0.5)/CLASS_ORDER.length;      // a whole class
+  const sub = letters.length > 1 ? letters.charCodeAt(1) - 64 : 0;                      // 0 = general subclass
+  const frac = start == null ? 0.5 : Math.min((start+end)/2, 9999)/10000;
+  return (ci + (sub + frac)/27)/CLASS_ORDER.length;
+}
+
+/* ------------------------------------------------------------------
+   3. Data
+------------------------------------------------------------------- */
+const seed = jsyaml.load(document.getElementById("seed").textContent);
+for (const c of seed.topic_classes) CLASS_CAPTION[c.id.replace("lcc.","")] = c.label;
+const methodById = new Map(seed.method_concepts.map(m=>[m.id, m]));
+function topOf(id){ let m = methodById.get(id); while (m && m.broader) m = methodById.get(m.broader); return m ? m.id : id; }
+function depthOf(id){ let d=0, m=methodById.get(id); while (m && m.broader){ d++; m = methodById.get(m.broader);} return d; }
+
+// method colors
+const METHOD_COLOR = {};
+(function assignMethodColors(){
+  const kids = d3.group(seed.method_concepts.filter(m=>m.broader), m=>m.broader);
+  function paint(id, hex){
+    METHOD_COLOR[id] = hex;
+    (kids.get(id) || []).forEach((k,i)=>{ const [L,a,b] = hexToOklab(hex); paint(k.id, oklabToHex([L+STEP[i%STEP.length], a, b])); });
+  }
+  for (const t of Object.keys(TOP_HUES)) paint(t, TOP_HUES[t]);
+  for (const m of seed.method_concepts) if (!METHOD_COLOR[m.id]) METHOD_COLOR[m.id] = "#888888";
+})();
+
+const warnings = [];
+const posts = seed.posts.map(p => {
+  const tsum = d3.sum(p.topics, t=>t.weight), msum = d3.sum(p.methods, m=>m.weight);
+  if (Math.abs(tsum-1) > 1e-6) warnings.push(`${p.id}: topic weights sum to ${tsum.toFixed(2)} (normalised)`);
+  if (Math.abs(msum-1) > 1e-6) warnings.push(`${p.id}: method weights sum to ${msum.toFixed(2)} (normalised)`);
+  const topics = p.topics.map(t => {
+    const cls = t.lcc.replace("lcc.","");
+    let node = t.lcc_node || cls;
+    if (node[0] !== cls) { warnings.push(`${p.id}: lcc_node ${node} for “${t.concept}” is outside class ${cls}; using class node`); node = cls; }
+    if (node !== cls && !LCC[node]) { warnings.push(`${p.id}: lcc_node ${node} is not in the page’s LCC outline; using class node`); node = cls; }
+    return {...t, cls, node, w: t.weight/tsum};
+  });
+  const methods = p.methods.map(m => ({...m, w: m.weight/msum, color: METHOD_COLOR[m.concept] || "#888", top: topOf(m.concept)}));
+  return {...p, topics, methods};
+});
+
+/* ------------------------------------------------------------------
+   4. Pipeline: tree -> distances -> embedding -> centroids/dispersion
+------------------------------------------------------------------- */
+function buildTree(showUnused){
+  const nodes = new Map(); // code -> {code, parent, kind}
+  const add = code => {
+    if (nodes.has(code)) return;
+    if (code.length === 1 && CLASS_ORDER.includes(code)) { nodes.set(code, {code, parent:null, caption: CLASS_CAPTION[code] || code}); return; }
+    const def = LCC[code]; if (!def) throw new Error("Missing LCC node " + code);
+    add(def.parent); nodes.set(code, {code, parent: def.parent, caption: def.caption});
+  };
+  posts.forEach(p => p.topics.forEach(t => add(t.node)));
+  if (showUnused) CLASS_ORDER.forEach(add);
+  for (const n of nodes.values()){ let d=1, q=n; while (q.parent){ d++; q = nodes.get(q.parent);} n.depth = d; n.cls = n.code[0]; n.shelf = shelfKey(n.code); }
+  return nodes;
+}
+function distances(nodes, decay, alpha){
+  const list = [...nodes.values()];
+  const rootDist = n => { let s=0, q=n; while (q){ s += Math.pow(decay, q.depth-1); q = q.parent ? nodes.get(q.parent) : null; } return s; };
+  const anc = n => { const a=[]; let q=n; while (q){ a.push(q.code); q = q.parent ? nodes.get(q.parent) : null; } return a; };
+  list.forEach(n => { n.rd = rootDist(n); n.anc = anc(n); });
+  const D = list.map(a => list.map(b => {
+    if (a === b) return 0;
+    const sa = new Set(a.anc); const lcaCode = b.anc.find(c => sa.has(c));
+    const lcaD = lcaCode ? nodes.get(lcaCode).rd : 0;
+    return a.rd + b.rd - 2*lcaD + alpha*2*Math.abs(a.shelf - b.shelf);
+  }));
+  return {list, D};
+}
+function compute(params){
+  const nodes = buildTree(params.unused);
+  const {list, D} = distances(nodes, params.decay, params.alpha);
+  const cm = classicalMDS(D);
+  const sm = smacof(D, cm.X);
+  // canonical orientation: principal axes, then x increases with shelf order, earlier classes up
+  let X = sm.X; const mx = d3.mean(X,p=>p[0]), my = d3.mean(X,p=>p[1]);
+  X = X.map(p=>[p[0]-mx, p[1]-my]);
+  const sxx=d3.sum(X,p=>p[0]*p[0]), syy=d3.sum(X,p=>p[1]*p[1]), sxy=d3.sum(X,p=>p[0]*p[1]);
+  const th = 0.5*Math.atan2(2*sxy, sxx-syy), c=Math.cos(th), s=Math.sin(th);
+  X = X.map(p=>[c*p[0]+s*p[1], -s*p[0]+c*p[1]]);
+  const shelf = list.map(n=>n.shelf);
+  if (pearson(X.map(p=>p[0]), shelf) < 0) X = X.map(p=>[-p[0], p[1]]);
+  if (pearson(X.map(p=>p[1]), shelf) < 0) X = X.map(p=>[p[0], -p[1]]);
+  list.forEach((n,i)=>{ n.x = X[i][0]; n.y = X[i][1]; });
+  // fit diagnostics
+  const dd=[], ee=[]; for (let i=0;i<list.length;i++) for (let j=i+1;j<list.length;j++){ dd.push(D[i][j]); ee.push(Math.hypot(X[i][0]-X[j][0],X[i][1]-X[j][1])); }
+  // posts
+  const out = posts.map(p => {
+    const pts = p.topics.map(t => ({...t, x: nodes.get(t.node).x, y: nodes.get(t.node).y}));
+    const cx = d3.sum(pts, t=>t.w*t.x), cy = d3.sum(pts, t=>t.w*t.y);
+    const disp = Math.sqrt(d3.sum(pts, t=>t.w*((t.x-cx)**2+(t.y-cy)**2)));
+    return {...p, pts, cx, cy, disp, fill: mixColors(p.methods.map(m=>({hex:m.color, w:m.w})), params.mix)};
+  });
+  // aggregate weight per node (blog-wide share)
+  const agg = d3.rollup(posts.flatMap(p=>p.topics), v=>d3.sum(v,t=>t.w), t=>t.node);
+  list.forEach(n => n.agg = agg.get(n.code) || 0);
+  return {nodes, list, posts: out, stress: sm.stress, explained: cm.explained, negShare: cm.negShare, r: pearson(dd, ee)};
+}
+
+/* ------------------------------------------------------------------
+   5. Rendering
+------------------------------------------------------------------- */
+const W = 1000, H = 740, PAD = 70;
+const svg = d3.select("#map").attr("viewBox", `0 0 ${W} ${H}`);
+const gHull = svg.append("g"), gEdge = svg.append("g"), gNode = svg.append("g"), gPost = svg.append("g"), gSpoke = svg.append("g"), gLabel = svg.append("g");
+const tip = d3.select("#tip"), panel = d3.select("#panel");
+const params = {decay:0.55, alpha:1.8, unused:true, mix:"chroma", size:"scaled"};
+let rP = d => 8;
+let state, pinned = null, k = 1, sx, sy, labelBoxes = [];
+const fmt = d3.format(".2f"), pct = d3.format(".0%");
+const shortTitle = t => t.length > 34 ? t.slice(0, 32) + "…" : t;
+
+function render(){
+  state = compute(params);
+  const {list, posts: ps} = state;
+  // equal-aspect scale fitting nodes and bubbles
+  const tr = params.size === "true";
+  const xs = list.map(n=>n.x).concat(tr ? ps.flatMap(p=>[p.cx-p.disp, p.cx+p.disp]) : []);
+  const ys = list.map(n=>n.y).concat(tr ? ps.flatMap(p=>[p.cy-p.disp, p.cy+p.disp]) : []);
+  const [x0,x1] = d3.extent(xs), [y0,y1] = d3.extent(ys);
+  k = Math.min((W-2*PAD)/(x1-x0||1), (H-2*PAD)/(y1-y0||1));
+  const ox = (W - k*(x1-x0))/2 - k*x0, oy = (H - k*(y1-y0))/2 - k*y0;
+  sx = v => ox + k*v; sy = v => oy + k*v;
+
+  const rD = d3.scaleSqrt().domain([0, d3.max(ps, p=>p.disp)||1]).range([6, 34]);
+  rP = d => tr ? Math.max(k*d.disp, 7) : rD(d.disp);
+  // class hulls
+  const byClass = d3.group(list, n=>n.cls);
+  const hullData = [...byClass].map(([cls, ns]) => {
+    const pad = 22, ring = [];
+    ns.forEach(n => { for (let a=0;a<12;a++) ring.push([sx(n.x)+pad*Math.cos(a*Math.PI/6), sy(n.y)+pad*Math.sin(a*Math.PI/6)]); });
+    const hull = d3.polygonHull(ring);
+    const top = ns.reduce((m,n)=> n.depth < m.depth ? n : m);
+    // label sits on the hull edge farthest from the map centre
+    const mcx = d3.mean(list, n=>sx(n.x)), mcy = d3.mean(list, n=>sy(n.y));
+    const far = hull.reduce((a,p)=> Math.hypot(p[0]-mcx,p[1]-mcy) > Math.hypot(a[0]-mcx,a[1]-mcy) ? p : a);
+    const ccx = d3.mean(ns, n=>sx(n.x)), ccy = d3.mean(ns, n=>sy(n.y));
+    const ux = (far[0]-mcx)/Math.hypot(far[0]-mcx, far[1]-mcy), uy = (far[1]-mcy)/Math.hypot(far[0]-mcx, far[1]-mcy);
+    const lx = Math.max(96, Math.min(W-96, far[0] + ux*22)), ly = Math.max(26, Math.min(H-20, far[1] + uy*22 + 8));
+    return {cls, hull, lx, ly, cx: ccx, miny: d3.min(hull, p=>p[1]), caption: CLASS_CAPTION[cls], used: ns.some(n=>n.agg>0) || ns.length>1};
+  });
+  gHull.selectAll("g.h").data(hullData, d=>d.cls).join(enter => { const g = enter.append("g").attr("class","h"); g.append("path").attr("class","hull"); g.append("text").attr("class","hull-label"); g.append("text").attr("class","hull-caption"); return g; })
+    .call(g => {
+      g.select("path").attr("d", d => d3.line().curve(d3.curveCatmullRomClosed.alpha(0.6))(d.hull)).attr("opacity", d=>d.used?1:0.5);
+      g.select(".hull-label").attr("x", d=>d.lx).attr("y", d=>d.ly).attr("text-anchor","middle").text(d=>d.cls);
+      g.select(".hull-caption").attr("x", d=>d.lx).attr("y", d=>d.ly+14).attr("text-anchor","middle").text(d=> !d.used ? "" : d.caption.length>30? d.caption.slice(0,28)+"…" : d.caption);
+      g.select(".hull-label").attr("font-size", d=>d.used?null:16);
+    })
+    .on("mousemove", (e,d)=>{ if (!d.used) showTip(e, `<b>${d.cls}</b> ${d.caption}<br><span style="color:var(--text-secondary)">No posts yet</span>`); })
+    .on("mouseleave", hideTip)
+    .call(g => {
+    });
+
+  // tree edges inside classes
+  const edges = list.filter(n=>n.parent).map(n=>({n, p: state.nodes.get(n.parent)}));
+  gEdge.selectAll("line").data(edges, d=>d.n.code).join("line").attr("class","tree-edge")
+    .attr("x1",d=>sx(d.p.x)).attr("y1",d=>sy(d.p.y)).attr("x2",d=>sx(d.n.x)).attr("y2",d=>sy(d.n.y));
+
+  // LCC nodes: area ∝ blog-wide topic weight
+  const rN = d3.scaleSqrt().domain([0, d3.max(list,n=>n.agg)||1]).range([2, 9]);
+  gNode.selectAll("g.n").data(list, d=>d.code).join(enter => { const g = enter.append("g").attr("class","n"); g.append("circle").attr("class","node"); g.append("text").attr("class","node-label"); return g; })
+    .attr("transform", d=>`translate(${sx(d.x)},${sy(d.y)})`)
+    .call(g => {
+      g.select("circle").attr("r", d=> d.agg ? rN(d.agg) : 2);
+      g.select("text").attr("x", d=>(d.agg? rN(d.agg):2)+3).attr("y", 3).text(d => d.agg>=0.3 && d.depth>1 ? d.code : "");
+    })
+    .on("mousemove", (e,d) => showTip(e, `<span class="code">${d.code}</span><br>${d.caption}${d.agg?`<br><span style="color:var(--text-secondary)">Blog-wide topic weight ${fmt(d.agg)}</span>`:""}`))
+    .on("mouseleave", hideTip);
+
+  // posts, largest first so small bubbles stay on top
+  const sorted = ps.slice().sort((a,b)=>b.disp-a.disp);
+  const arc = d3.arc(), pie = d3.pie().value(m=>m.w).sort(null).padAngle(0.04);
+  gPost.selectAll("g.post").data(sorted, d=>d.id).join(enter => {
+      const g = enter.append("g").attr("class","post");
+      g.append("circle").attr("class","disc"); g.append("g").attr("class","ring"); g.append("circle").attr("class","center"); g.append("circle").attr("class","hit");
+      return g;
+    })
+    .attr("transform", d=>`translate(${sx(d.cx)},${sy(d.cy)})`)
+    .call(g => {
+      g.select(".disc").attr("r", rP).attr("fill", d=>d.fill).attr("fill-opacity", 0.42).attr("stroke", d=>d.fill)
+        .attr("stroke-dasharray", d=>d.status==="published"?null:"4 3");
+      g.select(".ring").each(function(d){
+        const r = rP(d);
+        d3.select(this).selectAll("path").data(pie(d.methods)).join("path").attr("fill", a=>a.data.color)
+          .attr("d", a=>arc({...a, innerRadius:r, outerRadius:r+5}));
+      });
+      g.select(".center").attr("r", 4.5).attr("fill", d=>d.fill);
+      g.select(".hit").attr("r", d=>Math.max(14, rP(d)));
+    })
+    .on("mouseenter", (e,d)=>{ if (!pinned) focus(d); })
+    .on("mousemove", (e,d)=> showTip(e, `<b>${d.title}</b><br><span style="color:var(--text-secondary)">Dispersion ${fmt(d.disp)} · click to pin</span>`))
+    .on("mouseleave", ()=>{ hideTip(); if (!pinned) focus(null); })
+    .on("click", (e,d)=>{ e.stopPropagation(); pinned = pinned && pinned.id===d.id ? null : d; focus(pinned || d); });
+  svg.on("click", ()=>{ pinned = null; focus(null); });
+
+  // labels
+  const labels = gLabel.selectAll("text").data(ps, d=>d.id).join("text").attr("class","post-label").text(d=>shortTitle(d.title));
+  placeLabels(labels, ps);
+  placeNodeLabels(ps);
+
+  focus(pinned ? state.posts.find(p=>p.id===pinned.id) : null);
+  renderTable(); renderHowto();
+}
+
+function placeLabels(sel, ps){
+  // greedy: try below / above / right / left of each bubble; keep the first spot that hits no placed label or other bubble
+  const boxes = labelBoxes = [], discs = ps.map(p=>({x:sx(p.cx), y:sy(p.cy), r:rP(p)+5, id:p.id}));
+  const order = ps.slice().sort((a,b)=>sy(a.cy)-sy(b.cy));
+  const hit = (b, id) => boxes.some(o => b.x<o.x+o.w && b.x+b.w>o.x && b.y<o.y+o.h && b.y+b.h>o.y) ||
+     discs.some(c => c.id!==id && Math.max(b.x, Math.min(c.x, b.x+b.w)) !== undefined &&
+       Math.hypot(Math.max(b.x, Math.min(c.x, b.x+b.w))-c.x, Math.max(b.y, Math.min(c.y, b.y+b.h))-c.y) < c.r) ||
+     b.x < 4 || b.x+b.w > W-4 || b.y < 4 || b.y+b.h > H-4;
+  order.forEach(p => {
+    const node = sel.filter(d=>d.id===p.id).node(); const w = node.getComputedTextLength()+6, h = 14;
+    const x = sx(p.cx), y = sy(p.cy), r = rP(p)+7;
+    const cands = [[x-w/2, y+r], [x-w/2, y-r-h], [x+r, y-h/2], [x-r-w, y-h/2], [x-w/2, y+r+14], [x-w/2, y-r-h-14],
+                   [x+r*0.7, y+r*0.7], [x-r*0.7-w, y+r*0.7], [x+r*0.7, y-r*0.7-h], [x-r*0.7-w, y-r*0.7-h]];
+    let best = cands.find(([bx,by]) => !hit({x:bx,y:by,w,h}, p.id)) || cands[0];
+    const b = {x:best[0], y:best[1], w, h}; boxes.push(b);
+    d3.select(node).attr("text-anchor","start").attr("x", b.x+3).attr("y", b.y+11);
+  });
+}
+
+function placeNodeLabels(ps){
+  // node codes: try right / left / above / below the dot; drop the label (hover still works) if every spot collides
+  const classBoxes = [];
+  gHull.selectAll(".hull-label, .hull-caption").each(function(){ if (!this.textContent) return; const b = this.getBBox(); classBoxes.push({x:b.x-2, y:b.y-1, w:b.width+4, h:b.height+2}); });
+  const taken = labelBoxes.concat(classBoxes), discs = ps.map(p=>({x:sx(p.cx), y:sy(p.cy), r:rP(p)+4}));
+  const hits = b => taken.some(o => b.x<o.x+o.w && b.x+b.w>o.x && b.y<o.y+o.h && b.y+b.h>o.y) ||
+    discs.some(c => Math.hypot(Math.max(b.x, Math.min(c.x, b.x+b.w))-c.x, Math.max(b.y, Math.min(c.y, b.y+b.h))-c.y) < c.r) ||
+    b.x < 2 || b.x+b.w > W-2 || b.y < 2 || b.y+b.h > H-2;
+  gNode.selectAll("g.n").sort((a,b)=>b.agg-a.agg).each(function(d){
+    const t = d3.select(this).select("text"); if (!t.text()) return;
+    const x = sx(d.x), y = sy(d.y), r = +d3.select(this).select("circle").attr("r") + 3;
+    const w = t.node().getComputedTextLength() + 2, h = 11;
+    const c = [[x+r, y-h/2, "start", r, 4], [x-r-w, y-h/2, "end", -r, 4], [x-w/2, y-r-h, "middle", 0, -r-2], [x-w/2, y+r, "middle", 0, r+9]]
+      .find(([bx,by]) => !hits({x:bx, y:by, w, h}));
+    if (!c) { t.attr("display","none"); return; }
+    taken.push({x:c[0], y:c[1], w, h});
+    t.attr("display",null).attr("text-anchor", c[2]).attr("x", c[3]).attr("y", c[4]);
+  });
+}
+
+function focus(d){
+  gPost.selectAll("g.post").classed("dim", p => d && p.id !== d.id);
+  gLabel.selectAll("text").attr("opacity", p => !d || p.id===d.id ? 1 : 0.15);
+  const spokes = d ? d.pts : [];
+  gSpoke.selectAll("line").data(spokes).join("line").attr("class","spoke")
+    .attr("x1", sx(d?d.cx:0)).attr("y1", sy(d?d.cy:0)).attr("x2", t=>sx(t.x)).attr("y2", t=>sy(t.y)).attr("stroke-width", t=>1+7*t.w);
+  gSpoke.selectAll("circle.true").data(d && params.size!=="true" ? [d] : []).join("circle").attr("class","true")
+    .attr("cx", p=>sx(p.cx)).attr("cy", p=>sy(p.cy)).attr("r", p=>k*p.disp).attr("fill","none").attr("stroke","var(--spoke)").attr("stroke-dasharray","3 4").attr("opacity",0.6);
+  gSpoke.selectAll("circle.spoke-end").data(spokes).join("circle").attr("class","spoke-end").attr("cx", t=>sx(t.x)).attr("cy", t=>sy(t.y)).attr("r", 4);
+  renderPanel(d);
+}
+
+function renderPanel(d){
+  if (!d){
+    const top = state.list.filter(n=>n.agg>0).sort((a,b)=>b.agg-a.agg).slice(0,6);
+    panel.html(`<h2>${state.posts.length} posts</h2><p class="muted">Hover a bubble to see its topics drawn as spokes from the centroid. Click to pin it.</p>
+      <p class="muted" style="margin-bottom:2px">Heaviest LCC nodes across the blog</p>
+      <table>${top.map(n=>`<tr><td><span class="code">${n.code}</span><br>${n.caption}</td><td class="w">${fmt(n.agg)}</td></tr>`).join("")}</table>
+      <p class="muted">The weights are summed topic shares, so the column totals ${state.posts.length} (one per post).</p>`);
+    return;
+  }
+  const cap = c => (state.nodes.get(c)||{}).caption || c;
+  panel.html(`<h2>${d.url ? `<a href="${d.url}" target="_blank" rel="noopener">${d.title}</a>` : d.title}</h2>
+    <div class="muted">${d.status.replace(/_/g," ")} · confidence: ${d.confidence}</div>
+    <div class="mix"><div class="big" style="background:${d.fill}"></div><div><span class="code">${d.fill}</span><br><span class="muted">centroid (${fmt(d.cx)}, ${fmt(d.cy)}) · dispersion ${fmt(d.disp)}</span></div></div>
+    <b>Topics</b>
+    <table>${d.topics.map(t=>`<tr><td>${t.concept}<br><span class="code">${t.node}</span> <span class="muted">${cap(t.node)}</span>${t.lcc_note?' <span class="flag" title="'+t.lcc_note.replace(/"/g,"&quot;")+'">⚑</span>':""}</td><td class="w">${fmt(t.w)}</td></tr>`).join("")}</table>
+    <b>Methods</b>
+    <div class="bar">${d.methods.map(m=>`<span style="flex:${m.w};background:${m.color}" title="${methodById.get(m.concept)?.label}"></span>`).join("")}</div>
+    <table>${d.methods.map(m=>`<tr><td><span class="sw" style="background:${m.color}"></span>${methodById.get(m.concept)?.label || m.concept}</td><td class="w">${fmt(m.w)}</td></tr>`).join("")}</table>
+    ${d.notes ? `<p class="muted">${d.notes}</p>` : ""}`);
+}
+
+function renderLegend(){
+  const tops = Object.keys(TOP_HUES);
+  const kids = id => seed.method_concepts.filter(m=>m.broader===id);
+  const rows = (id, depth) => kids(id).map(k => `<div style="padding-left:${depth*14}px"><span class="sw" style="background:${METHOD_COLOR[k.id]}"></span>${k.label}</div>` + rows(k.id, depth+1)).join("");
+  d3.select("#legend").html(tops.map(t => `<div class="grp"><b><span class="sw" style="background:${METHOD_COLOR[t]}"></span>${methodById.get(t).label}</b>${rows(t,1)}</div>`).join(""));
+}
+
+function renderTable(){
+  const rows = state.posts.slice().sort((a,b)=>a.cx-b.cx);
+  d3.select("#table").html(`<table><tr><th>Post</th><th>Centroid x</th><th>Centroid y</th><th>Dispersion</th><th>Main topic</th><th>Main method</th><th>Mixed color</th></tr>
+    ${rows.map(p=>{ const t = p.topics.reduce((a,b)=>b.w>a.w?b:a), m = p.methods.reduce((a,b)=>b.w>a.w?b:a);
+      return `<tr><td>${p.title}</td><td>${fmt(p.cx)}</td><td>${fmt(p.cy)}</td><td>${fmt(p.disp)}</td><td><span class="code">${t.node}</span> ${t.concept}</td><td>${methodById.get(m.concept)?.label}</td><td><span class="sw" style="background:${p.fill}"></span><span class="code">${p.fill}</span></td></tr>`; }).join("")}</table>
+    <p class="legend-note">Coordinates are in tree-distance units (one unit = the root-to-class edge). Rows are sorted left to right.</p>`);
+}
+
+function renderHowto(){
+  const sigma = `σ<sub>post</sub> = √( Σ<sub>i</sub> w<sub>i</sub> ‖x<sub>i</sub> − c‖² )`;
+  d3.select("#howto").html(`
+    <p>Every article gets a list of subject categories and method categories along with weights on how prevalent the respective thing is in the article. The subject categories are from the Library of Congress Classification. Method categories are my own vocabulary, structured using <a href="https://www.w3.org/TR/skos-reference/?lang=en" target="_blank" rel="noopener">SKOS</a>. The weights are selected subjectively by me, as is my right as creator and sole reader of this website.</p>
+    <p>First we plot the areas of the Library of Congress. The LoC uses a tree structure whose top-level classes are represented by a letter (i.e. H for social sciences, Q for science, T for technology etc). The tree gives us a distance between every pair of subcategories in the LoC convention. But pure tree distance makes every class equally far from every other, so we add a second term based on LCC’s shelf order (A→Z, then subclass and call number). Shelf order is meant to put related disciplines next to each other, but treating it as a distance is my assumption.</p>
+    <p>We then use <a href="https://en.wikipedia.org/wiki/Multidimensional_scaling" target="_blank" rel="noopener">classical MDS</a> to turn these distances into x,y coordinates. Classical MDS gives a first approximation, but squashing the distances into two dimensions distorts them, so we take it a step further and use <a href="https://en.wikipedia.org/wiki/Stress_majorization" target="_blank" rel="noopener">SMACOF</a> to adjust the points so the map distances match the tree distances more closely. The petal shape comes from the distances themselves: the root of each LoC category is closer to every other category than its own deep subcategories are, so the roots sit close to one another near the middle and the sub-sub-sub categories extend away from one another.</p>
+    <p>Then we plot the articles. Every article gets a list of categories along with weights depicting how prevalent those categories are in the article. We use those weights to create a weighted centroid. We then calculate dispersion:</p>
+    <p style="font-size:16px;text-align:center;margin:10px 0">${sigma}</p>
+    <p>This measures how far the topics are spread around the centroid.</p>`);
+  d3.select("#howto2").html(`
+    <ol>
+      <li><b>Tree.</b> A root, then all 21 LCC classes, then the subclass and number ranges each concept was assigned to (see “LCC node assignments” below). Edges get shorter with depth: an edge entering depth <i>d</i> has length decay<sup>d−1</sup> (currently ${params.decay.toFixed(2)}). A split at the class level therefore costs more than a split between two ranges of one subclass.</li>
+      <li><b>Distance.</b> Path length between nodes through their lowest common ancestor, plus α × 2 × |Δshelf| (α = ${params.alpha.toFixed(1)}), where shelf is each node’s position in LCC call-number order, scaled to 0–1. Both terms are metrics, so their sum is a metric too. Pure tree distance (α = 0) makes every pair of classes equally far apart, so how the classes sit relative to one another in 2D would be arbitrary. The shelf term breaks that tie using the order LCC itself gives its classes, for example Q-R-S-T for science through technology.</li>
+      <li><b>Embedding.</b> Classical MDS (Torgerson, solved with a Jacobi eigendecomposition) sets the starting layout. SMACOF stress majorization then refines it to preserve distances in 2D. The result is rotated to its principal axes and flipped so shelf order runs left to right. The whole pipeline is deterministic.</li>
+      <li><b>Centroid.</b> c = Σ w<sub>i</sub> x<sub>i</sub> over the post’s topic nodes, with weights normalized to 1. Concepts that map to the same LCC node coincide.</li>
+      <li><b>Dispersion.</b> √(Σ w<sub>i</sub> ‖x<sub>i</sub> − c‖²), the weighted RMS distance, which is the radius of gyration. The bubble’s area encodes dispersion on a square-root scale. Interdisciplinary posts have dispersion about as large as the gap between classes, so true-scale circles would cover the whole map. Hovering a post draws its true-scale dispersion as a dashed circle.</li>
+      <li><b>Color.</b> Method colors are averaged in OKLab by weight, then saturation is restored to the weighted mean, so mixed posts don’t wash out to grey.</li>
+    </ol>
+    ${warnings.length ? `<p class="flag">${warnings.join("<br>")}</p>` : ""}`);
+}
+
+function renderRefine(){
+  const topics = [...new Map(posts.flatMap(p=>p.topics.map(t=>({...t, post:p.title}))).map(t=>[t.concept+"|"+t.node, t])).values()]
+    .sort((a,b)=>shelfKey(a.node)-shelfKey(b.node));
+  d3.select("#refine").html(`<p>Each topic is placed at the narrowest LCC number or range that fits its article. The assignments live in the YAML as <span class="code">lcc_node</span>. They were made after re-reading each published post. The ranges come from the LCC outlines, and single numbers were checked against LoC linked-data records or library call numbers. ⚑ marks topics where LCC would probably use a different class than the seed. Those moves have not been applied.</p>
+  <table><tr><th>Concept</th><th>Post</th><th>Node</th><th>Checked against</th><th>Note</th></tr>
+  ${topics.map(t=>{ const def = LCC[t.node];
+    return `<tr><td>${t.concept}</td><td>${t.post}</td><td><span class="code">${t.node}</span> ${def ? def.caption : (CLASS_CAPTION[t.node]||"") + " (class only)"}</td><td>${def ? SRC_LABEL[def.src] : "—"}</td><td class="${t.lcc_note?"flag":""}">${t.lcc_note?"⚑ "+t.lcc_note:""}</td></tr>`; }).join("")}</table>`);
+}
+
+function showTip(e, html){
+  const box = document.querySelector(".chart").getBoundingClientRect();
+  tip.html(html).style("opacity",1);
+  const tw = tip.node().offsetWidth;
+  let x = e.clientX - box.left + 14; if (x + tw > box.width - 6) x = e.clientX - box.left - tw - 14;
+  tip.style("left", x+"px").style("top", (e.clientY - box.top + 12)+"px");
+}
+function hideTip(){ tip.style("opacity",0); }
+
+renderLegend(); renderRefine(); render();
+</script>
+</body>
+</html>
